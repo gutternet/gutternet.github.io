@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>GutterNet</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink: #16181d; --strip: min(44vh, 330px); }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; overflow: hidden;
+         background: #fff; color: var(--ink); font-family: "Source Serif Pro", "Source Serif 4", Georgia, "Times New Roman", serif; }
+  h1 { margin: 0; font-size: 40px; font-weight: 700; line-height: 1.1; }
+  .strip { display: grid; grid-template-columns: minmax(0, 1fr) 320px minmax(0, 1fr); gap: 14px; width: 100%; max-width: 1040px; height: var(--strip); min-height: 250px; }
+  .panel { border: 3px solid var(--ink); }
+  .a { border-left-width: 0; background: radial-gradient(circle, #e8a33d 26%, transparent 28%) 0 0 / 9px 9px #fbe3ae; }
+  .b { border-right-width: 0; background: radial-gradient(circle, #6fa8d6 26%, transparent 28%) 0 0 / 9px 9px #cfe4f4; }
+  @media (min-width: 1040px) { .a { border-left-width: 3px; } .b { border-right-width: 3px; } }
+  form { display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 0 30px; border: 3px dashed var(--ink); }
+  label { font-size: 20px; }
+  .field { position: relative; }
+  input { width: 100%; height: 46px; padding: 0 62px 0 12px; border: 1.5px solid var(--ink); border-radius: 0; background: #fff; color: inherit; font: 17px/1 inherit; font-family: inherit; }
+  .show { position: absolute; right: 2px; top: 2px; height: 42px; padding: 0 11px; border: 0; background: none; color: #555; font: 15px/1 inherit; font-family: inherit; cursor: pointer; }
+  .open { height: 46px; border: 0; background: var(--ink); color: #fff; font-size: 17px; font-family: inherit; cursor: pointer; }
+  .open:disabled { opacity: .6; cursor: default; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #2f6db5; outline-offset: 2px; }
+  #say { min-height: 1.35em; margin: 0; font-size: 15.5px; line-height: 1.35; }
+  #say.bad { color: #a3210f; }
+  @media (max-width: 420px) { .strip { grid-template-columns: minmax(0, 1fr) 272px minmax(0, 1fr); gap: 11px; } form { padding: 0 20px; } }
+</style>
+</head>
+<body>
+  <h1>GutterNet</h1>
+  <div class="strip">
+    <div class="panel a" aria-hidden="true"></div>
+    <form id="f" hidden>
+      <label for="p">Password</label>
+      <div class="field"><input id="p" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required><button class="show" type="button" id="s">Show</button></div>
+      <button class="open" id="o">Open the page</button>
+      <p id="say" role="status"></p>
+    </form>
+    <div class="panel b" aria-hidden="true"></div>
+  </div>
+  <noscript>This page needs JavaScript.</noscript>
+<script>
+(() => {
+  "use strict";
+  const $ = (i) => document.getElementById(i), form = $("f"), input = $("p"), btn = $("o"), note = $("say");
+  const say = (t, bad) => { note.textContent = t; note.className = bad ? "bad" : ""; };
+  const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const aes = (key, buf) => crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, key, buf.slice(12));
+  const store = (mode, fn) => new Promise((ok, no) => {
+    const r = indexedDB.open("gutternet", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("s");
+    r.onerror = () => no(r.error);
+    r.onsuccess = () => { const d = r.result, t = d.transaction("s", mode), q = fn(t.objectStore("s")); t.oncomplete = () => { d.close(); ok(q.result); }; t.onerror = t.onabort = () => { d.close(); no(t.error); }; };
+  });
+
+  // the background script (sw.js) takes over the page and decrypts every file on its way in
+  async function start() {
+    await navigator.serviceWorker.register("sw.js");
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((ok) => { navigator.serviceWorker.addEventListener("controllerchange", ok, { once: true }); setTimeout(ok, 4000); });
+    location.reload();
+  }
+
+  async function unlock(text) {
+    const m = await (await fetch("m.json", { cache: "no-store" })).json();
+    const pw = new TextEncoder().encode(text.normalize("NFKC").trim().toLowerCase().replace(/[\s\-–—]+/g, "-"));
+    const base = await crypto.subtle.importKey("raw", pw, "PBKDF2", false, ["deriveKey"]);
+    const kek = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: bytes(m.salt), iterations: m.iterations }, base, { name: "AES-GCM", length: 256 }, false, ["unwrapKey"]);
+    const w = bytes(m.key);
+    let key;
+    try { key = await crypto.subtle.unwrapKey("raw", w.slice(12), kek, { name: "AES-GCM", iv: w.slice(0, 12) }, "AES-GCM", false, ["decrypt"]); } catch (_) { return false; }
+    const map = JSON.parse(new TextDecoder().decode(await aes(key, await (await fetch("b/" + m.map)).arrayBuffer())));
+    await store("readwrite", (s) => s.put({ key, map, v: m.map }, "state"));
+    return true;
+  }
+
+  $("s").addEventListener("click", () => { const on = input.type === "password"; input.type = on ? "text" : "password"; $("s").textContent = on ? "Hide" : "Show"; input.focus(); });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault(); btn.disabled = true; say("Opening…");
+    try {
+      if (await unlock(input.value)) { await start(); return; }
+      say("That is not the password. Try again.", true); input.select();
+    } catch (err) { console.error(err); say("The page could not load. Check your connection and try again.", true); }
+    btn.disabled = false;
+  });
+
+  (async () => {
+    if (!("serviceWorker" in navigator) || !window.crypto || !crypto.subtle || !window.indexedDB) {
+      form.hidden = false; input.disabled = btn.disabled = true;
+      say("This window cannot open locked pages. Open the address in a normal, non-private window of Chrome, Safari, Firefox or Edge."); return;
+    }
+    // this is an old copy and the page is public now: get the current one
+    try {
+      const r = await fetch("m.json", { cache: "no-store" });
+      if (r.status === 404 && !sessionStorage.getItem("gn-public")) { sessionStorage.setItem("gn-public", "1"); await fetch(location.href, { cache: "reload" }); location.reload(); return; }
+    } catch (_) {}
+    // already opened in this browser, but the page was loaded around the background script (a forced reload): go back through it
+    try {
+      const last = +sessionStorage.getItem("gn-again") || 0;
+      if (Date.now() - last > 15000 && await store("readonly", (s) => s.get("state"))) { sessionStorage.setItem("gn-again", Date.now()); await start(); return; }
+    } catch (err) { console.error(err); }
+    form.hidden = false; input.focus();
+  })();
+})();
+</script>
+</body>
+</html>
