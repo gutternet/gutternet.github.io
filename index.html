@@ -3,110 +3,302 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>GutterNet</title>
-<link rel="icon" href="data:,">
-<style>
-  :root { --ink: #16181d; --strip: min(44vh, 330px); }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; overflow: hidden;
-         background: #fff; color: var(--ink); font-family: "Source Serif Pro", "Source Serif 4", Georgia, "Times New Roman", serif; }
-  h1 { margin: 0; font-size: 40px; font-weight: 700; line-height: 1.1; }
-  .strip { display: grid; grid-template-columns: minmax(0, 1fr) 320px minmax(0, 1fr); gap: 14px; width: 100%; max-width: 1040px; height: var(--strip); min-height: 250px; }
-  .panel { border: 3px solid var(--ink); }
-  .a { border-left-width: 0; background: radial-gradient(circle, #e8a33d 26%, transparent 28%) 0 0 / 9px 9px #fbe3ae; }
-  .b { border-right-width: 0; background: radial-gradient(circle, #6fa8d6 26%, transparent 28%) 0 0 / 9px 9px #cfe4f4; }
-  @media (min-width: 1040px) { .a { border-left-width: 3px; } .b { border-right-width: 3px; } }
-  form { display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 0 30px; border: 3px dashed var(--ink); }
-  label { font-size: 20px; }
-  .field { position: relative; }
-  input { width: 100%; height: 46px; padding: 0 62px 0 12px; border: 1.5px solid var(--ink); border-radius: 0; background: #fff; color: inherit; font: 17px/1 inherit; font-family: inherit; }
-  .show { position: absolute; right: 2px; top: 2px; height: 42px; padding: 0 11px; border: 0; background: none; color: #555; font: 15px/1 inherit; font-family: inherit; cursor: pointer; }
-  .open { height: 46px; border: 0; background: var(--ink); color: #fff; font-size: 17px; font-family: inherit; cursor: pointer; }
-  .open:disabled { opacity: .6; cursor: default; }
-  input:focus-visible, button:focus-visible { outline: 3px solid #2f6db5; outline-offset: 2px; }
-  #say { min-height: 1.35em; margin: 0; font-size: 15.5px; line-height: 1.35; }
-  #say.bad { color: #a3210f; }
-  @media (max-width: 420px) { .strip { grid-template-columns: minmax(0, 1fr) 272px minmax(0, 1fr); gap: 11px; } form { padding: 0 20px; } }
-</style>
+<title>Comics Beyond the Gutter</title>
+<meta name="description" content="Ordering and sequence filling are two ends of one problem, order completion. GutterNet, an insertion model, answers both on comics, and composes comics that do not exist.">
+<meta property="og:title" content="Cloze-Minded: Comics Beyond the Gutter">
+<meta property="og:description" content="One insertion model for ordering and sequence filling on comics, and comics that do not exist.">
+<meta property="og:url" content="https://gutternet.github.io/">
+<meta property="og:image" content="https://gutternet.github.io/img/comics/r01_c2906/cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
+<link rel="stylesheet" href="vendor/academicons/css/academicons.min.css">
+<link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="figures.css">
 </head>
+
 <body>
-  <h1>GutterNet</h1>
-  <div class="strip">
-    <div class="panel a" aria-hidden="true"></div>
-    <form id="f" hidden>
-      <label for="p">Password</label>
-      <div class="field"><input id="p" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required><button class="show" type="button" id="s">Show</button></div>
-      <button class="open" id="o">Open the page</button>
-      <p id="say" role="status"></p>
-    </form>
-    <div class="panel b" aria-hidden="true"></div>
-  </div>
-  <noscript>This page needs JavaScript.</noscript>
-<script>
-(() => {
-  "use strict";
-  const $ = (i) => document.getElementById(i), form = $("f"), input = $("p"), btn = $("o"), note = $("say");
-  const say = (t, bad) => { note.textContent = t; note.className = bad ? "bad" : ""; };
-  const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-  const aes = (key, buf) => crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, key, buf.slice(12));
-  const store = (mode, fn) => new Promise((ok, no) => {
-    const r = indexedDB.open("gutternet", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("s");
-    r.onerror = () => no(r.error);
-    r.onsuccess = () => { const d = r.result, t = d.transaction("s", mode), q = fn(t.objectStore("s")); t.oncomplete = () => { d.close(); ok(q.result); }; t.onerror = t.onabort = () => { d.close(); no(t.error); }; };
-  });
 
-  // the background script (sw.js) takes over the page and decrypts every file on its way in
-  async function start() {
-    await navigator.serviceWorker.register("sw.js");
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) await new Promise((ok) => { navigator.serviceWorker.addEventListener("controllerchange", ok, { once: true }); setTimeout(ok, 4000); });
-    location.reload();
-  }
+    <h1>Cloze-Minded: <span class="subtitle">Comics Beyond the Gutter</span></h1>
+    <center>
+        <div class="authors">
+            <a href="https://ysig.github.io">Ioannis&nbsp;Siglidis</a>
+        </div>
+    </center>
 
-  async function unlock(text) {
-    const m = await (await fetch("m.json", { cache: "no-store" })).json();
-    const pw = new TextEncoder().encode(text.normalize("NFKC").trim().toLowerCase().replace(/[\s\-–—]+/g, "-"));
-    const base = await crypto.subtle.importKey("raw", pw, "PBKDF2", false, ["deriveKey"]);
-    const kek = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: bytes(m.salt), iterations: m.iterations }, base, { name: "AES-GCM", length: 256 }, false, ["unwrapKey"]);
-    const w = bytes(m.key);
-    let key;
-    try { key = await crypto.subtle.unwrapKey("raw", w.slice(12), kek, { name: "AES-GCM", iv: w.slice(0, 12) }, "AES-GCM", false, ["decrypt"]); } catch (_) { return false; }
-    const map = JSON.parse(new TextDecoder().decode(await aes(key, await (await fetch("b/" + m.map)).arrayBuffer())));
-    await store("readwrite", (s) => s.put({ key, map, v: m.map }, "state"));
-    return true;
-  }
+    <div class="unis">
+        <center>
+            <a class="plain-link" href="https://www.aicentre.dk/">Pioneer&nbsp;Centre&nbsp;for&nbsp;AI</a>, <a class="plain-link" href="https://www.ku.dk/english/">University&nbsp;of&nbsp;Copenhagen</a>
+        </center>
+    </div>
 
-  $("s").addEventListener("click", () => { const on = input.type === "password"; input.type = on ? "text" : "password"; $("s").textContent = on ? "Hide" : "Show"; input.focus(); });
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault(); btn.disabled = true; say("Opening…");
-    try {
-      if (await unlock(input.value)) { await start(); return; }
-      say("That is not the password. Try again.", true); input.select();
-    } catch (err) { console.error(err); say("The page could not load. Check your connection and try again.", true); }
-    btn.disabled = false;
-  });
+    <div class="conf" hidden>
+        <center></center>
+    </div>
 
-  (async () => {
-    if (!("serviceWorker" in navigator) || !window.crypto || !crypto.subtle || !window.indexedDB) {
-      form.hidden = false; input.disabled = btn.disabled = true;
-      say("This window cannot open locked pages. Open the address in a normal, non-private window of Chrome, Safari, Firefox or Edge."); return;
-    }
-    // this is an old copy and the page is public now: get the current one
-    try {
-      const r = await fetch("m.json", { cache: "no-store" });
-      if (r.status === 404 && !sessionStorage.getItem("gn-public")) { sessionStorage.setItem("gn-public", "1"); await fetch(location.href, { cache: "reload" }); location.reload(); return; }
-    } catch (_) {}
-    // already opened in this browser, but the page was loaded around the background script (a forced reload): go back through it
-    try {
-      const last = +sessionStorage.getItem("gn-again") || 0;
-      if (Date.now() - last > 15000 && await store("readonly", (s) => s.get("state"))) { sessionStorage.setItem("gn-again", Date.now()); await start(); return; }
-    } catch (err) { console.error(err); }
-    form.hidden = false; input.focus();
-  })();
-})();
-</script>
+    <div class="publication-links">
+        <span class="link-block" hidden>
+            <a class="external-link button is-normal is-rounded is-dark">
+                <span class="icon">
+                    <i class="fa-regular fa-file-lines" style="margin-right: 0.5rem;"></i> Pdf
+                </span>
+            </a>
+        </span>
+        <span class="link-block">
+            <a href="https://arxiv.org/abs/2612.41540" target="_blank" rel="noopener" class="external-link button is-normal is-rounded is-dark">
+                <span class="icon">
+                    <i class="ai ai-arxiv" style="margin-right: 0.35rem;"></i> arXiv
+                </span>
+            </a>
+        </span>
+        <span class="link-block">
+            <a class="external-link button is-normal is-rounded is-dark soon" title="Coming soon" aria-disabled="true">
+                <span class="icon">
+                    <i class="fa-brands fa-github" style="margin-right: 0.5rem;"></i> Code
+                </span>
+            </a>
+        </span>
+        <span class="link-block">
+            <a class="external-link button is-normal is-rounded is-dark soon" title="Coming soon" aria-disabled="true">
+                <span class="icon">
+                    <span class="hf-logo" aria-hidden="true" style="margin-right: 0.45rem;">&#129303;</span> Data
+                </span>
+            </a>
+        </span>
+        <span class="link-block">
+            <a href="#citation" class="external-link button is-normal is-rounded is-dark copy-bibtex">
+                <span class="icon">
+                    <i class="fa-solid fa-star" style="margin-right: 0.5rem;"></i> bibtex
+                </span>
+            </a>
+        </span>
+        <span class="link-block" hidden>
+            <a class="external-link button is-normal is-rounded is-dark">
+                <span class="icon">
+                    <i class="fa-solid fa-play" style="margin-right: 0.5rem;"></i> Slides
+                </span>
+            </a>
+        </span>
+    </div>
+
+    <figure class="wide dyn" id="teaser">
+        <div id="comic"><div class="loading">Loading the comic…</div></div>
+        <noscript><img src="img/comics/r01_c2906/cover.jpg" alt="The cover of the comic" style="width:50%"></noscript>
+    </figure>
+
+    <h2>Abstract</h2>
+    <div class="text">
+        Given a sequence of elements of images or text, this work investigates what is the best way of learning a prior for sequencing them as narrative. Motivated by the concept of closure (McCloud 1993), we focus on comics, where an ordering task recovers the original order of shuffled panel images or text balloons, and a sequence filling task involves finding the missing element in a sequence from a set of candidates. Our work generalizes both tasks into order completion and studies five different approaches to solve this. Our key finding is that a method that learns insertion, that is, whether to insert an element in the gutter of two nearby elements, works best or on par with the best in almost every setting and is more flexible than all four previous approaches across modalities, and at varying sequence lengths across all tasks on <a href="https://arxiv.org/abs/1611.05118">COMICS</a>, and matches <a href="https://arxiv.org/abs/2502.13923">Qwen2.5-VL-7B</a> fine-tuned on an additional sequence filling benchmark called <a href="https://arxiv.org/abs/2503.08561">ComicsPAP</a> using only 20M parameters. Our approach, GutterNet, can further compose a comic sequence that doesn't exist from existing ones and perform search whose results are sequenced as a narrative.
+    </div>
+
+    <h2>Order Completion</h2>
+    <div class="text">We pose filling up the elements of a sequence as one problem that we call <i>order completion</i>.
+        For a set of $N$ elements, balloons or panels, we assume a hidden reading order and a partial reveal order for some of them. We also assume candidates $K$, some of them distractors, for the sequence we have to complete. <b>Ordering</b> is the one side of this task and reveals only the first element. <b>Filling</b> is the other side and reveals all but one.</div>
+    <div class="image-container method-img">
+        <a class="fig-scroll" href="figures/approaches.webp" target="_blank" rel="noopener"><img src="figures/approaches.webp" alt="Five ways to order: (a) pairwise order, (b) pairwise distance, (c) autoregressive, (d) absolute position, (e) insertion, ours; each with the question it asks and its training loss."></a>
+        <div class="swipe-hint" aria-hidden="true">Swipe sideways to see the whole figure, or tap it to open it full size.</div>
+    </div>
+    <div class="asks">
+        <div><span class="k">(a)</span> <span class="q">Which of two <br>comes first?</span> <span class="r"><a href="https://doi.org/10.1613/jair.587">Cohen et&nbsp;al.</a>, <br><a href="https://aclanthology.org/2020.acl-main.248">Prabhumoye et&nbsp;al.</a></span></div>
+        <div><span class="k">(b)</span> <span class="q">How far apart <br>are they?</span> <span class="r"><a href="https://arxiv.org/abs/0811.1067">HodgeRank</a></span></div>
+        <div><span class="k">(c)</span> <span class="q">Which one <br>comes next?</span> <span class="r"><a href="https://arxiv.org/abs/1506.03134">Pointer networks</a></span></div>
+        <div><span class="k">(d)</span> <span class="q">Which slot <br>does it take?</span> <span class="r"><a href="https://arxiv.org/abs/1802.08665">Sinkhorn networks</a>, <br><a href="https://arxiv.org/abs/1904.09324">Mask-Predict</a></span></div>
+        <div><span class="k">(e)</span> <span class="q">Which gutter <br>does it fall into?</span> <span class="r">GutterNet, after the <br><a href="https://arxiv.org/abs/1902.03249">Insertion Transformer</a></span></div>
+    </div>
+    <div class="text">The five differ only in how they encode order and in their heads. They share:</div>
+    <ul class="bullets">
+        <li><b>Encoder:</b> 6 transformer layers, 20M parameters; (c) adds a decoder (46.6M in total).</li>
+        <li><b>Frozen features:</b> <a href="https://arxiv.org/abs/2309.07597">BGE</a> fine-tuned on <a href="https://arxiv.org/abs/1611.05118">COMICS</a> for text, <a href="https://arxiv.org/abs/2508.10104">DINOv3</a> for balloon-free panels.</li>
+        <li><b>Training data:</b> the training books of COMICS, each method with its own best recipe.</li>
+    </ul>
+
+    <h2>Ordering and Filling at Every Length 📏</h2>
+    <div class="text" style="margin-bottom: 1.2em;">
+        Balloons of the held-out test books, each represented by its text and its panel's image. On ordering (a), the autoregressive pointer is
+        strong on short windows and decays fast, as each wrong pick corrupts every later step, while the pairwise models start lower but stay
+        flat. GutterNet is first at every length, level only with absolute position at $N{=}5$: its Kendall $\tau$ falls from 0.724 at $N{=}5$ to
+        0.377 at $N{=}120$, and it stays the best beyond the training length at $N{=}256$, before coming down to the
+        level of the pairwise models at $N{=}512$. Absolute position
+        comes close, but its slots are fixed and it cannot go beyond 128. On filling (b), with as many candidates as balloons, GutterNet is first at
+        every $N$; the autoregressive model does not scale with the number of candidates, and the pairwise models drop toward chance. <span class="hint-mouse">Hover a plot to read
+        its values; click a method to hide it.</span><span class="hint-touch">Tap a plot to read its values, and a method to hide it.</span>
+    </div>
+    <figure class="wide dyn" id="fig-scaling-wrap">
+        <div id="fig-scaling"><div class="loading">Loading…</div></div>
+        <figcaption>Ordering: Kendall $\tau$ (1 is the true order, 0 a random one) on 2,120 test windows per $N$, and on 491 and 119 windows
+            of whole books at $N{=}256$ and $512$; every method is trained up to $N{=}128$.
+            Filling: accuracy with $|K|{=}N$ candidates, the missing balloon and $|K|{-}1$ distractors from the same book, outside the window.
+            Each line is the mean of three training seeds; bands: 95% intervals.</figcaption>
+    </figure>
+
+    <figure class="wide static">
+        <a class="fig-scroll" href="figures/example.webp" target="_blank" rel="noopener"><img src="figures/example.webp" alt="Ten consecutive balloons of a held-out book ordered by every method, ranked by Kendall tau, under the true order."></a>
+        <div class="swipe-hint" aria-hidden="true">Swipe sideways to see the whole figure, or tap it to open it full size.</div>
+        <figcaption><b>Ordering the same balloons with different methods.</b> Ten consecutive balloons from the held-out book <i>The Beyond</i>
+            (Jim McLaughlin, 1952); the top line is the true order, and the methods are ranked by $\tau$. A woman asks a medium to call up her dead
+            husband (balloons 1–2), his ghost accuses her of having wished him dead (3–6), the other ghosts condemn her (7–8), and he tells her she
+            will join him in death (9–10). GutterNet keeps 1–6 in order and only swaps the last two pairs (9–10 before 7–8), whereas the
+            autoregressive pointer swaps 3 and 4, jumps ahead to the end (9–10) and is then forced to place 5–8 after it.</figcaption>
+    </figure>
+
+    <h2>Filling With a Growing Number of Candidates 🎯</h2>
+    <div class="text" style="margin-bottom: 1.2em;">The filling above gives as many candidates as balloons, $|K|{=}N$. Here every number of candidates $|K| \le N$, from five to 120, on the
+        same 2,002 test windows: one panel per method, one line per $|K|$, light blue for five candidates and dark blue for 120. The distractors come from the same book, outside the test window, and are nested over $|K|$. GutterNet beats absolute position in all 36 settings.</div>
+    <figure class="wide dyn">
+        <div id="fig-kgrid"><div class="loading">Loading…</div></div>
+    </figure>
+
+    <h2>From Ordering to Filling 🔀</h2>
+    <div class="text" style="margin-bottom: 1.2em;">
+        Between the two tasks, on windows of 120 balloons with a share $\rho$ revealed and four distractors among the candidates at every $\rho$.
+        As ordering and filling are one operation for GutterNet at different depths, it is first at every $\rho$ when the slots of the hidden
+        balloons are not given (a, solid), well ahead of absolute position, which requires predefined slots. When they are given (dashed),
+        absolute position is slightly ahead up to $\rho{=}0.25$ (0.61 against 0.58 at $\rho{=}0.1$) and GutterNet is better from $\rho{=}0.5$ on
+        (0.84 against 0.83). With a revealed prefix (b), GutterNet leads up to $\rho{=}0.5$ and from $\rho{=}0.97$ on, and the autoregressive
+        model, which continues a prefix by design, is ahead by up to 0.02 in between. Near filling, the pairwise methods fail, as they have no
+        way of using the revealed order.
+    </div>
+    <figure class="wide dyn">
+        <div id="fig-reveal"><div class="loading">Loading…</div></div>
+        <figcaption>From ordering ($\rho \to 0$) to filling ($\rho \to 1$), with four distractors among the candidates at every $\rho$.
+            Dashed in (a): the gutters of the hidden balloons are given.</figcaption>
+    </figure>
+
+    <h2>ComicsPAP ⚖️</h2>
+    <div class="text" style="margin-bottom: 0.6em;">
+        On <a href="https://huggingface.co/datasets/VLR-CVC/ComicsPAP">ComicsPAP</a>'s sequence filling (four panels of a strip in their order, the gutter of the
+        missing one and five candidates), GutterNet matches the fine-tuned Qwen with about 400 times fewer parameters and frozen features; not
+        fine-tuned on ComicsPAP at all, it is already far above Qwen zero-shot (0.616 against 0.32).
+        Under GutterNet, its fine-tuned version with one part removed at a time, each on top of the previous one.
+    </div>
+    <div class="table-wrap">
+        <table class="results">
+            <caption>Filling accuracy on ComicsPAP (262 validation questions; GutterNet: mean of 3 seeds)</caption>
+            <thead><tr><th>Method</th><th>not fine-tuned</th><th>fine-tuned on ComicsPAP</th></tr></thead>
+            <tbody>
+                <tr><th>Qwen2.5-VL-7B</th><td>0.324</td><td>0.656–0.714</td></tr>
+                <tr><th>Nearest neighbor</th><td>0.447</td><td class="dash">–</td></tr>
+                <tr><th>Autoregressive</th><td>0.457</td><td class="dash">–</td></tr>
+                <tr class="ours"><th>GutterNet (ours)</th><td>0.616</td><td>0.690 ± 0.004</td></tr>
+                <tr class="abl"><th>w/o joint COMICS ordering</th><td></td><td>0.690</td></tr>
+                <tr class="abl"><th>&nbsp;&nbsp;w/o balloon pretraining (panels)</th><td></td><td>0.711</td></tr>
+                <tr class="abl"><th>&nbsp;&nbsp;&nbsp;&nbsp;w/o text (image only)</th><td></td><td>0.469</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="text" style="margin-top: 0.8em;">
+        Fine-tuning on ComicsPAP alone forgets long sequences, as its questions never show more than nine elements: balloon $\tau$ at $N{=}120$
+        drops from 0.379 to 0.334. Mixing COMICS ordering into every step
+        (joint fine-tuning) keeps 0.379. Panel pretraining transfers slightly better to ComicsPAP than balloon
+        pretraining (0.711 against 0.690 after fine-tuning), and pretraining on COMICS is worth +0.26
+        over training on ComicsPAP from scratch.
+    </div>
+
+    <h2>Multimodal Ablation 👁️</h2>
+    <div class="text" style="margin-bottom: 1.2em;">
+        Every method is trained on each view of the same balloons: its text, its panel's image, or both. Image orders balloons better than text
+        for GutterNet, absolute position and the autoregressive model, while the two pairwise models reach only $\tau{\approx}0.2$ from either one
+        alone. Using both beats either alone in ordering for every trained method; for GutterNet, $\tau$ at $N{=}120$ is
+        0.174 from text, 0.302 from image and 0.377
+        from both, in line with the complementarity of the two signals that <a href="https://arxiv.org/abs/1611.05118">Iyyer et&nbsp;al. (2017)</a> argue for. Balloon order mostly covers panel
+        order: with the true panel order and a random order inside each panel, $\tau{=}0.990$, and with a random panel order and the true order
+        inside each panel, $\tau{=}0.011$.
+    </div>
+    <figure class="wide dyn">
+        <div id="fig-modalities"><div class="loading">Loading…</div></div>
+        <figcaption>Every method on the text, the image or both (multi) features of each balloon. Filling with five candidates; dotted:
+            measured at $N{=}5$ and 120 only; dashed gray: random. GutterNet is pretrained on COMICS balloons, without ComicsPAP
+            fine-tuning.</figcaption>
+    </figure>
+
+    <h2>Narrativized Search 🔎</h2>
+    <div class="text">
+        Search diverges from a narrative (Manovich, 1999) because it's not made to compose things in a narrative way. Instead, one can use
+        GutterNet to provide narrativized search results. We run the algorithm that composes the comic above on the catalog texts and
+        photographs of 14,262 public-domain objects of <a href="https://www.metmuseum.org/about-the-met/policies-and-documents/open-access">The Met</a>
+        on the first image result of the query &ldquo;a ship&rdquo; (highest coherence among 15 examples). Compared with the top
+        retrievals and the nearest-neighbor chain, which drifts into the pages, GutterNet instead weaves a voyage: from a ship in a stormy sea to a
+        coast, mountains, then palms, waterfalls, a volcano, and a temple. We don't expect this method to work reliably out of domain, yet we believe
+        it demonstrates the potential for introducing narrative back to search.
+    </div>
+    <figure class="wide static">
+        <a class="fig-scroll" href="figures/narrative_search.webp" target="_blank" rel="noopener"><img src="figures/narrative_search.webp" alt="The query a ship on The Met's open-access collection: top-12 results, a nearest-neighbor chain, and the sequence GutterNet builds."></a>
+        <div class="swipe-hint" aria-hidden="true">Swipe sideways to see the whole figure, or tap it to open it full size.</div>
+        <figcaption><b>Narrativized search (&ldquo;ship&rdquo;, top 1/15).</b> Given a collection of 14,262 public-domain objects from The Met, we show the
+            top-12 search results for the word &ldquo;ship&rdquo; (top). To create a narrative, one can use GutterNet (bottom) to query a narrativized
+            search result given the first image and text over the whole collection. Using a nearest-neighbor chain drifts significantly (middle).</figcaption>
+    </figure>
+
+    <h2 id="limitations">Limitations ⚠️</h2>
+    <div class="text">
+        Distinguishing how much of what the models learn is story and how much is local continuity remains challenging. Models may focus on
+        consecutive panels that share color, characters and printing artifacts. In fact, nearest-neighbor chaining follows such similarity alone,
+        reaching $\tau{=}0.57$ at $N{=}5$ but only $0.09$ at $N{=}120$, while GutterNet's lead over it grows from $0.15$ to $0.29$. This suggests
+        that at long range GutterNet uses more than surface similarity, but we cannot tell how much of it is story. Even if a bad narrative is easy
+        to spot, a good narrative is not. For example, while arranging scenes at scale, it might be possible to reshuffle the order of certain
+        scenes without hurting the story of a comic, meaning that certain failures in ranking are more important than others. This is captured
+        neither by our metrics nor by our data. Additionally, a shuffled comic is by definition something that breaks closure, as it merges
+        different comic worlds into one. Quantifying when this merge is meaningful remains ambiguous, especially at scale.
+    </div>
+
+    <h2 id="acknowledgments">Acknowledgments</h2>
+    <div class="text">
+        <span>
+        The seed to work on neural ordering started a long time ago and was greatly informed by discussions with Alexei Efros during my 3rd BAIR
+        visit in 2024. An earlier prototype in the direction of this work, only with text balloons and using pointer networks, was developed as a
+        result of a close dialogue with Ilan Manouach, and was presented at
+        <a href="https://metalab.harvard.edu/e/comma-2026-comics-and-machines">COMMA 2026: Comics &amp; Machines</a>. I thank both for the
+        inspiration and the motivation. This project was partly enabled by <a href="https://doi.org/10.48714/DTU.HPC.0001">P1-DTU-HPC Compute</a>.</span>
+        <span>
+        <b>Image Credits.</b> The comics are public-domain Golden Age books from <a href="https://arxiv.org/abs/1611.05118">COMICS</a> (Iyyer et&nbsp;al., 2017), with scans from the
+        <a href="https://digitalcomicmuseum.com/">Digital Comic Museum</a>. The artworks are from The Met's <a href="https://www.metmuseum.org/hubs/open-access">Open Access</a> collection (CC0).</span>
+    </div>
+
+    <h2 style="margin-top: 2em;" id="citation">Citation</h2>
+    <pre><code class="language-bibtex" id="bibtex">
+@article{siglidis2026clozeminded,
+    title = {Cloze-Minded: Comics Beyond the Gutter},
+    author = {Siglidis, Ioannis},
+    journal = {arXiv preprint arXiv:2612.41540},
+    year = {2026},
+}</code><button class="copy-code-button" aria-label="Copy"><i class="fa-regular fa-clone"></i></button>
+    </pre>
+
+    <template id="book-inside-front">
+        <div class="it tc">This Comic Sequence<br>Doesn&rsquo;t Exist</div>
+        <div class="ib">
+            <div class="sec">The problem</div>
+            <p>A narrative is composed of a set of elements arranged in a sequence. This is something explicit in the case of comics where texts and images are placed together and aligned in panels to construct a story. According to Scott McCloud the reader is the one tasked with recovering this story by inferring what is between panels, between the gutter. He claims that this is because comics contain closure: their characters and images contain an organized world, a meaningful narrative. In this work we ask: what is the best way of learning the narrative prior in order to be able to compose a comic sequence that doesn't exist?</p>
+            <div class="sec">Our method</div>
+            <p>We find that our problem can be cast as a problem of neural sequence ordering, and innovate by finding that the best method for ordering is one of insertion: given a set of panels or balloons, and an existing order, where is the best place to insert an element. We call our method GutterNet and train it on a dataset introduced by <a href="https://arxiv.org/abs/1611.05118">Iyyer et al., 2017</a><br>based on Golden Age comics.</p>
+            <div class="sec">This comic</div>
+            <p>This comic is an inferred sequence between a real cover <span class="cover-name"><i>Wonder Boy</i></span>, and a real end panel, where each panel comes from a completely different comic.</p>
+            <div class="sec"></div>
+            <p></p>
+        </div>
+        <div class="fine">Click a panel to see the page it was taken from.</div>
+    </template>
+    <template id="book-inside-back">
+        <div class="ik end">The END</div>
+        <div class="it sub">The books it was made from</div>
+        <div class="covers"></div>
+        <div class="fine fit-line">In reading order: the cover's book, then the book of each panel.</div>
+    </template>
+    <template id="book-back-cover">
+        <div class="bt"><span class="more"><i class="ai ai-arxiv"></i> <span>Find more on arXiv</span></span></div>
+        <div class="bs">Cloze-Minded: Comics Beyond the Gutter</div>
+    </template>
+
+    <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
+    <script src="vendor/katex/katex.min.js"></script>
+    <script src="vendor/katex/contrib/auto-render.min.js"></script>
+    <script src="js/charts.js"></script>
+    <script src="js/book.js"></script>
+    <script src="js/site.js"></script>
 </body>
 </html>
